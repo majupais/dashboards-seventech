@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dashboard — Thamara</title>
+<!-- versão 2026-12-01b: monitoria 0 = sem dados -->
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -347,7 +348,7 @@
     try {
       const mon = await fetchMonitoria();
       // Nota 0 ou vazia = monitoria do mês ainda não lançada
-      if (mon != null && mon !== 0) applyMetric('mon', nivelMon(mon), fmt(mon, 2), 5, mon);
+      if (mon != null && Math.abs(mon) >= 0.005) applyMetric('mon', nivelMon(mon), fmt(mon, 2), 5, mon);
       else semDados('mon');
     } catch (e) {
       console.error(e);
