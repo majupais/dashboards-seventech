@@ -48,6 +48,9 @@
   .bronze-badge::before { background:var(--bronze-color); }
   .fora-badge { background:var(--fora-bg); color:var(--fora-color); border:0.5px solid var(--fora-border); }
   .fora-badge::before { background:var(--fora-color); }
+  .vazio-badge { background:rgba(255,255,255,0.04); color:var(--muted); border:0.5px solid var(--border); }
+  .vazio-badge::before { background:var(--hint); }
+  .mcard.vazio .zbar-inner { opacity:0.5; }
   .zbar-wrap { margin-top:auto; padding-top:10px; }
   .zbar { height:5px; border-radius:3px; display:flex; position:relative; margin-bottom:5px; }
   .zbar-inner { display:flex; width:100%; height:5px; border-radius:3px; overflow:hidden; }
@@ -256,17 +259,19 @@
     valEl.innerHTML = displayHTML;
     badge.className = 'badge ' + nivel + '-badge';
     badge.textContent = labelNivel(nivel);
-    document.getElementById(prefix + '-marker').style.left = markerPos(valor, max);
+    const marker = document.getElementById(prefix + '-marker');
+    marker.style.display = '';
+    marker.style.left = markerPos(valor, max);
   }
 
   function semDados(prefix, texto) {
     const card  = document.getElementById('card-' + prefix);
     const valEl = document.getElementById(prefix + '-val');
     const badge = document.getElementById(prefix + '-badge');
-    card.className = 'mcard';
+    card.className = 'mcard vazio';
     valEl.style.color = 'var(--muted)';
     valEl.innerHTML = '—';
-    badge.className = 'badge';
+    badge.className = 'badge vazio-badge';
     badge.textContent = texto || 'Sem dados ainda';
     document.getElementById(prefix + '-marker').style.display = 'none';
   }
@@ -279,16 +284,11 @@
   }
   const iso = (y, m, d) => `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 
-  // Dia 1 = fechamento do mês anterior completo. Demais dias = mês atual até hoje.
+  // Sempre o mês atual (parcial, do dia 1 até hoje).
+  // O fechamento do mês anterior fica no PDF mensal.
   function periodo() {
     const h = hojeBRT();
-    if (h.d === 1) {
-      const y = h.m === 1 ? h.y - 1 : h.y;
-      const m = h.m === 1 ? 12 : h.m - 1;
-      const ultimo = new Date(y, m, 0).getDate();
-      return { fechamento:true, y, m, inicio: iso(y, m, 1), fim: iso(y, m, ultimo) };
-    }
-    return { fechamento:false, y:h.y, m:h.m, inicio: iso(h.y, h.m, 1), fim: iso(h.y, h.m, h.d) };
+    return { y:h.y, m:h.m, inicio: iso(h.y, h.m, 1), fim: iso(h.y, h.m, h.d) };
   }
 
   async function fetchRaioX(p) {
@@ -319,7 +319,10 @@
 
     // ---- Raio-X: CSAT, % resposta, FRT, ART ----
     try {
-      const r = await fetchRaioX(p);
+      const resp = await fetchRaioX(p);
+      const r = (Array.isArray(resp) ? resp[0] : resp) || {};
+      const temDados = !!r.ultimo_dia_com_dados;
+      if (!temDados) { r.nota_media = r.pct_resposta = r.frt_min = r.art_min = null; }
 
       if (r.nota_media != null)   applyMetric('csat', nivelCSAT(r.nota_media), fmt(r.nota_media, 2), 5, r.nota_media);
       else semDados('csat');
@@ -353,13 +356,11 @@
     // ---- Rótulo do período ----
     const nomeMes = `${MESES[p.m - 1]} ${p.y}`;
     const dot = erro ? '<span class="status-dot" style="background:#f08080"></span>' : '<span class="status-dot"></span>';
-    if (p.fechamento) {
-      label.innerHTML = `${dot}fechamento do mês<br>${nomeMes}`;
-    } else {
-      const hora = new Date().toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit', timeZone:'America/Sao_Paulo' });
-      const ate  = window.__ultimoDia ? `<br>dados até ${window.__ultimoDia.slice(8,10)}/${window.__ultimoDia.slice(5,7)}` : '';
-      label.innerHTML = `${dot}atualizado às ${hora}<br>${nomeMes}${ate}`;
-    }
+    const hora = new Date().toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit', timeZone:'America/Sao_Paulo' });
+    const ate  = window.__ultimoDia
+      ? `<br>dados até ${window.__ultimoDia.slice(8,10)}/${window.__ultimoDia.slice(5,7)}`
+      : '<br>sem dados ainda';
+    label.innerHTML = `${dot}parcial de ${nomeMes}<br>atualizado às ${hora}${ate}`;
   }
 
   fetchDados();
