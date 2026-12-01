@@ -346,7 +346,8 @@
     // ---- Planilha: Monitoria ----
     try {
       const mon = await fetchMonitoria();
-      if (mon != null) applyMetric('mon', nivelMon(mon), fmt(mon, 2), 5, mon);
+      // Nota 0 ou vazia = monitoria do mês ainda não lançada
+      if (mon != null && mon !== 0) applyMetric('mon', nivelMon(mon), fmt(mon, 2), 5, mon);
       else semDados('mon');
     } catch (e) {
       console.error(e);
