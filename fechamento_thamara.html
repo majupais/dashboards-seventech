@@ -111,7 +111,7 @@
 
 <div class="toolbar">
   <label>Mês do fechamento <input type="month" id="mes"></label>
-  <label>Monitoria do mês <input type="text" id="mon-input" placeholder="ex: 4,80" size="6"></label>
+  <label>Monitoria do mês <input type="text" id="mon-input" placeholder="automático" size="6"></label>
   <button class="btn" id="btn-pdf" onclick="window.print()" disabled>Baixar PDF</button>
 </div>
 
@@ -133,8 +133,6 @@
   const SUPABASE_URL      = "https://pmbtqefnnddrpjkdpilx.supabase.co";
   const SUPABASE_ANON_KEY = "sb_publishable_0pO8Aela58ZPuS-1mvtVpA_b7S7OGCa";
   const AGENTE            = "Thamara";
-  const SHEET_ID   = "1_IwXgibR1io9ap79FukA3Ofm-hbrblghcY_XZFRENS4";
-  const SHEET_NAME = "Thamara";
   // ==================================================
 
   const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
@@ -189,13 +187,18 @@
     return res.json();
   }
 
-  async function fetchMonitoria() {
+  // Monitoria: média dos atendimentos validados no Raio-X (mesma conta da aba "Meta e feedback")
+  async function fetchMonitoria(inicio, fim) {
     try {
-      const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(SHEET_NAME)}&range=A2:C6&headers=0`;
-      const text = await (await fetch(url)).text();
-      const json = JSON.parse(text.match(/google\.visualization\.Query\.setResponse\(([\s\S]*)\)/)[1]);
-      return toNum(json.table.rows[2]?.c[0]?.v);
-    } catch (e) { console.error(e); return null; }
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/fn_monitoria_atendente`, {
+        method:'POST',
+        headers:{ 'apikey':SUPABASE_ANON_KEY, 'Content-Type':'application/json' },
+        body: JSON.stringify({ p_agent:AGENTE, p_ini:inicio, p_fim:fim })
+      });
+      if (!res.ok) throw new Error('Monitoria ' + res.status + ': ' + await res.text());
+      const r = await res.json();
+      return (Array.isArray(r) ? r[0] : r) || {};
+    } catch (e) { console.error(e); return {}; }
   }
 
   function card(k, label, valor, html, detalhe, ticks, zonas) {
@@ -262,9 +265,19 @@
     try { r = await fetchRaioX(inicio, fim); }
     catch (e) { console.error(e); box.innerHTML = `<div class="erro">Não foi possível carregar os dados do Raio-X.<br><small>${e.message}</small></div>`; return; }
 
+    // Monitoria do Raio-X; o campo "Monitoria do mês" só serve para corrigir à mão, se precisar
     const monInput = document.getElementById('mon-input');
+    const monRX = await fetchMonitoria(inicio, fim);
     let mon = toNum(monInput.value);
-    if (mon == null) { mon = await fetchMonitoria(); if (mon != null) monInput.value = fmt(mon, 2); }
+    const monManual = mon != null;
+    if (!monManual) {
+      mon = toNum(monRX.nota);
+      if (mon != null && Math.abs(mon) < 0.005) mon = null;
+      if (mon != null) monInput.value = fmt(mon, 1);
+    }
+    const monDetalhe = monManual
+      ? 'informada manualmente'
+      : `${monRX.validados ?? 0} atendimentos validados${monRX.pendentes ? ' · ' + monRX.pendentes + ' pendentes' : ''}`;
 
     const metricas = [
       ['csat', r.nota_media], ['aval', r.pct_resposta], ['mon', mon], ['frt', r.frt_min], ['art', r.art_min]
@@ -313,7 +326,7 @@
                  `${r.respondidos} de ${r.atendimentos} atendimentos${r.notas_manuais ? ' · ' + r.notas_manuais + ' manuais' : ''}`,
                  ['0%', 'bronze 50%', 'prata 65%', '100%'], z(['z-empty','50%'], ['z-bronze','15%'], 'z-prata'))}
           ${card('mon', 'MONITORIA DE QUALIDADE', mon,
-                 mon == null ? '' : fmt(mon, 2), 'informada na planilha de metas',
+                 mon == null ? '' : fmt(mon, 1), monDetalhe,
                  ['0', 'bronze 4,0', 'prata 4,5', '5'], z(['z-empty','80%'], ['z-bronze','10%'], 'z-prata'))}
         </div>
         <div class="grid-2">
@@ -356,7 +369,7 @@
       </div>
 
       <div class="notes">
-        CSAT e % de avaliações: média das médias diárias dos dias úteis, pela data de encerramento (sem fins de semana, feriados e dias fora da meta). FRT e ART: média por atendimento, pela data de início, com as correções aprovadas. Fonte: Raio-X · Monitoria: planilha de metas.
+        CSAT e % de avaliações: média das médias diárias dos dias úteis, pela data de encerramento (sem fins de semana, feriados e dias fora da meta). FRT e ART: média por atendimento, pela data de início, com as correções aprovadas. Monitoria: média das notas dos atendimentos validados no mês, pela data do atendimento. Fonte: Raio-X.
       </div>`;
     btn.disabled = false;
     ajustarFolha();
